@@ -54,19 +54,29 @@ func (p *Machine) Set(name string, st model.PermState) bool {
 
 // Do 在权限就绪时执行 fn；未知时排队，拒绝时立即返回错误。
 // 返回是否立即执行。
+//
+// 读状态与入队必须在同一把锁内完成：先读后排队会让 Set 的授权落在两者之间，
+// 排队的等待方再也等不到广播。排队动作也只在最终状态为 Granted 时执行。
 func (p *Machine) Do(name string, fn func() error) (bool, error) {
-	st := p.State(name)
-	if st == model.Granted {
-		return true, fn()
+	p.mu.Lock()
+	e := p.m[name]
+	if e == nil {
+		e = &entry{state: model.Unknown}
+		p.m[name] = e
 	}
-	if st == model.Denied || st == model.Restricted {
+	switch e.state {
+	case model.Granted:
+		p.mu.Unlock()
+		return true, fn()
+	case model.Denied, model.Restricted:
+		p.mu.Unlock()
 		return false, model.ErrDenied
 	}
-	p.mu.Lock()
-	if p.m[name] == nil {
-		p.m[name] = &entry{state: model.Unknown}
-	}
-	p.m[name].pending = append(p.m[name].pending, func(model.PermState) { _ = fn() })
+	e.pending = append(e.pending, func(st model.PermState) {
+		if st == model.Granted {
+			_ = fn()
+		}
+	})
 	p.mu.Unlock()
 	return false, nil
 }
