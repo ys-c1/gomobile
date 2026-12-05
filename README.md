@@ -7,6 +7,7 @@
 - `internal/bridge/` 带超时与乱序容忍的调用器
 - `internal/notify/` 免打扰时段与每分钟上限
 - `internal/loc/` 间隔 / 位移 / 精度三重过滤
+- `internal/stack/` 深链页面栈：路径加关键参数栈内复用、返回清理参数、来源反查
 - `cmd/gomobile/` 命令行演示
 
 ```

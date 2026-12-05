@@ -10,15 +10,19 @@ import (
 	"gomobile/internal/model"
 	"gomobile/internal/notify"
 	"gomobile/internal/perm"
+	"gomobile/internal/stack"
 )
 
 // 类型别名。
 type (
-	PermState = model.PermState
-	Fix       = model.Fix
-	Item      = notify.Item
-	Caller    = bridge.Caller
-	Machine   = perm.Machine
+	PermState  = model.PermState
+	Fix        = model.Fix
+	Item       = notify.Item
+	Caller     = bridge.Caller
+	Machine    = perm.Machine
+	Page       = stack.Page
+	Stack      = stack.Stack
+	StackRules = stack.Rules
 )
 
 // 权限状态常量。
@@ -51,6 +55,21 @@ func (o Options) validate() error {
 		return fmt.Errorf("%w: timeout=%d perMin=%d", model.ErrBadOption, o.BridgeTimeoutMS, o.NotifyPerMin)
 	}
 	return nil
+}
+
+// NewStack 建页面栈。规则须为每个路由前缀声明恰好能区分页面实例的参数。
+func NewStack(rules StackRules) (*Stack, error) { return stack.New(rules) }
+
+// DefaultStackRules 给示例应用用的复用规则；生产按实际路由补齐。
+func DefaultStackRules() StackRules {
+	return StackRules{
+		Prefixes: map[string][]string{
+			"/item/":   {"id"},
+			"/order/":  {"orderId"},
+			"/detail/": {"id", "sku"},
+		},
+		Default: []string{"id", "page"},
+	}
 }
 
 // Device 把四块能力装在一起。

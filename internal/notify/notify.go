@@ -16,11 +16,11 @@ type Item struct {
 
 // Scheduler 管排程。
 type Scheduler struct {
-	mu       sync.Mutex
-	perMin   int
-	quiet    [2]int // 免打扰起止小时，左闭右开；起止相等表示没有免打扰
-	sent     []time.Time
-	queue    []Item
+	mu     sync.Mutex
+	perMin int
+	quiet  [2]int // 免打扰起止小时，左闭右开；起止相等表示没有免打扰
+	sent   []time.Time
+	queue  []Item
 }
 
 // New 建排程器。
