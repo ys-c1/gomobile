@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"gomobile/internal/bridge"
+	"gomobile/internal/deeplink"
 	"gomobile/internal/loc"
 	"gomobile/internal/model"
 	"gomobile/internal/notify"
 	"gomobile/internal/perm"
+	"gomobile/internal/thread"
 )
 
 // 类型别名。
@@ -19,6 +21,15 @@ type (
 	Item      = notify.Item
 	Caller    = bridge.Caller
 	Machine   = perm.Machine
+	Link      = deeplink.Link
+)
+
+// 主线程派发器类型再导出，宿主侧注入平台实现时直接可用。
+type (
+	Dispatcher = thread.Dispatcher
+	MainLoop   = thread.Loop
+	MainConfig = thread.Config
+	DirectMain = thread.Direct
 )
 
 // 权限状态常量。
@@ -53,43 +64,74 @@ func (o Options) validate() error {
 	return nil
 }
 
-// Device 把四块能力装在一起。
+// Device 把五块能力装在一起。
 type Device struct {
 	Opt    Options
+	Main   Dispatcher
 	Perms  *Machine
 	Bridge *Caller
 	Notify *notify.Scheduler
 	Loc    *loc.Sampler
 }
 
-// New 建设备壳。
+// New 建设备壳，不注入主线程派发器：所有回调在调用线程直接执行，
+// 仅用于命令行/无界面环境与存量调用。真机请用 NewWithMain。
 func New(opt Options) (*Device, error) {
+	return NewWithMain(opt, nil)
+}
+
+// NewWithMain 建设备壳并绑定主线程派发器。所有触碰界面状态的回调
+// （授权放行、桥接回包、通知发出、定位上报、深链跳转）都经 main 派发；
+// main 为 nil 时等价于 New。
+func NewWithMain(opt Options, main Dispatcher) (*Device, error) {
 	if err := opt.validate(); err != nil {
 		return nil, err
 	}
-	sch, err := notify.New(opt.NotifyPerMin, opt.QuietFrom, opt.QuietTo)
+	if main == nil {
+		main = thread.Direct{}
+	}
+	sch, err := notify.New(opt.NotifyPerMin, opt.QuietFrom, opt.QuietTo, main)
 	if err != nil {
 		return nil, err
 	}
-	smp, err := loc.New(opt.MinIntervalMS, opt.MinDistanceM, opt.MinAccuracyM)
+	smp, err := loc.New(opt.MinIntervalMS, opt.MinDistanceM, opt.MinAccuracyM, main)
 	if err != nil {
 		return nil, err
 	}
-	return &Device{Opt: opt, Perms: perm.New(),
-		Bridge: bridge.New(time.Duration(opt.BridgeTimeoutMS) * time.Millisecond),
-		Notify: sch, Loc: smp}, nil
+	return &Device{
+		Opt:    opt,
+		Main:   main,
+		Perms:  perm.New(main),
+		Bridge: bridge.New(time.Duration(opt.BridgeTimeoutMS)*time.Millisecond, main),
+		Notify: sch,
+		Loc:    smp,
+	}, nil
 }
 
-// RequestPermission 记录一次授权结果。
+// RequestPermission 记录一次授权结果；排队中的 waiter 将在主线程执行。
 func (d *Device) RequestPermission(name string, st PermState) bool { return d.Perms.Set(name, st) }
 
-// Call 走一次桥接：登记、投递回包（由调用方或测试提供）、等待。
+// Call 走一次同步桥接：登记、投递回包（由调用方或测试提供）、等待。
+// 回包的通道写入仍经主线程派发，本方法阻塞等待结果。
 func (d *Device) Call(method string, payload string, reply func(id string) model.Reply) (model.Reply, error) {
 	id, ch := d.Bridge.Begin()
 	if reply != nil {
-		d.Bridge.Deliver(reply(id))
+		if err := d.Bridge.Deliver(reply(id)); err != nil {
+			return model.Reply{ID: id}, err
+		}
 	}
 	return d.Bridge.Wait(id, ch)
+}
+
+// CallAsync 走一次异步桥接，适配原生回包落在工作线程的真机场景：
+// Begin 后由宿主在任意线程调用 Bridge.Deliver，onDone 保证在主线程执行。
+func (d *Device) CallAsync(method string, payload string, onDone func(model.Reply, error)) string {
+	id, ch := d.Bridge.Begin()
+	go func() {
+		r, err := d.Bridge.Wait(id, ch)
+		_ = d.Main.Post(func() { onDone(r, err) })
+	}()
+	return id
 }
 
 // Schedule 排一条通知。
@@ -97,5 +139,23 @@ func (d *Device) Schedule(title string, now time.Time) error {
 	return d.Notify.Enqueue(notify.Item{Title: title, At: now}, now)
 }
 
-// Feed 喂一个定位点。
-func (d *Device) Feed(f Fix) (bool, string) { return d.Loc.ShouldEmit(f) }
+// Drain 在速率上限内发出通知；onSent 非空时每条在主线程回调。
+func (d *Device) Drain(now time.Time, onSent func(Item)) int {
+	return d.Notify.Drain(now, onSent)
+}
+
+// Feed 喂一个定位点；通过过滤后 onEmit 在主线程被调用，高频点按合并键折叠。
+func (d *Device) Feed(f Fix, onEmit func(Fix)) error { return d.Loc.Feed(f, onEmit) }
+
+// OpenLink 解析深链并跳转：纯解析在调用线程完成（不碰界面），
+// 只有 navigate 触碰页面状态，派发到主线程执行。
+func (d *Device) OpenLink(raw string, navigate func(*Link)) (*Link, error) {
+	l, err := deeplink.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.Main.Post(func() { navigate(l) }); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
