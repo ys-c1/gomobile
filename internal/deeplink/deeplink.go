@@ -1,4 +1,4 @@
-// Package deeplink 解析深链并给出回退路径。
+// Package deeplink 解析深链，并按“应用 → 同路径网页 → 商店”的顺序构建保真回退链。
 package deeplink
 
 import (
@@ -11,23 +11,25 @@ import (
 
 // Link 是解析后的深链。
 type Link struct {
+	Raw      string // 去除首尾空白后的原始深链文本，即应用层要唤起的地址
 	Scheme   string
 	Host     string
 	Path     string
 	Params   map[string]string
-	Fallback string
+	Fallback string // 同路径网页候选地址（不回首页），由 Fallback 给出
 }
 
 // Parse 解析 deeplink，要求 scheme 与 host 均非空。
 func Parse(raw string) (*Link, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", model.ErrBadOption, err)
 	}
 	if u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("%w: 缺少 scheme 或 host", model.ErrBadOption)
 	}
-	l := &Link{Scheme: u.Scheme, Host: u.Host, Path: u.Path, Params: map[string]string{}}
+	l := &Link{Raw: raw, Scheme: u.Scheme, Host: u.Host, Path: u.Path, Params: map[string]string{}}
 	for k, vs := range u.Query() {
 		if len(vs) > 0 {
 			l.Params[k] = vs[0]
@@ -37,7 +39,11 @@ func Parse(raw string) (*Link, error) {
 	return l, nil
 }
 
-// Fallback 给出回退地址：能落到网页就用网页，否则回主站。
+// Fallback 给出同路径的网页回退候选地址：把深链的 host/path 原样换到 https 上，
+// 绝不把目标路径替换成首页 —— 商品链接回首页会让用户永远找不到目标商品。
+//
+// 注意这是不依赖路由表的“同路径拼装”；正式回退链是否启用网页层，
+// 由 RouteTable（网页侧维护的同构路由表）命中与否决定，见 chain.go。
 func Fallback(scheme, host, path string) string {
 	if scheme == "" || host == "" {
 		return "https://example.com/"
