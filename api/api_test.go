@@ -68,3 +68,38 @@ func TestLocFilters(t *testing.T) {
 	}
 	_ = model.ErrBadOption
 }
+
+// TestLocationRevocationEndToEnd 走对外入口：撤销定位 -> 监听即时触发 ->
+// 绿点（location-core）在降级序列末尾熄灭，全程无轮询。
+func TestLocationRevocationEndToEnd(t *testing.T) {
+	d := newDev(t)
+	dg, err := d.BindDegradation(NewLocationPlan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last Step
+	dg.OnStep(func(s Step) { last = s })
+
+	d.RequestPermission("location", Granted)
+	d.RequestPermission("location", Denied)
+
+	if dg.Active("location-core") {
+		t.Fatal("撤销后核心定位应已降级，绿点必须熄灭")
+	}
+	if last.Feature != "location-core" || !last.Down {
+		t.Fatalf("降级序列最后一步应是关掉核心定位，实为 %+v", last)
+	}
+	seq := dg.DownSeq()
+	if err := NewLocationPlan().Validate(seq); err != nil {
+		t.Fatalf("降级序列违反依赖偏序：%v", err)
+	}
+
+	// 重新授权应逆序恢复，核心第一个回来。
+	d.RequestPermission("location", Granted)
+	if !dg.Active("location-core") {
+		t.Fatal("重新授权后核心定位应最先恢复")
+	}
+	if up := dg.UpSeq(); up[0] != "location-core" {
+		t.Fatalf("恢复序列首位应为核心定位，实为 %s", up[0])
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gomobile/internal/bridge"
+	"gomobile/internal/degrade"
 	"gomobile/internal/loc"
 	"gomobile/internal/model"
 	"gomobile/internal/notify"
@@ -19,6 +20,10 @@ type (
 	Item      = notify.Item
 	Caller    = bridge.Caller
 	Machine   = perm.Machine
+	Plan      = degrade.Plan
+	Degrader  = degrade.Degrader
+	Step      = degrade.Step
+	Feature   = degrade.Feature
 )
 
 // 权限状态常量。
@@ -27,6 +32,13 @@ const (
 	Granted    = model.Granted
 	Denied     = model.Denied
 	Restricted = model.Restricted
+)
+
+// 降级层级常量，数字越大越外围、越早降级。
+const (
+	TierCore    = degrade.TierCore
+	TierService = degrade.TierService
+	TierPeriph  = degrade.TierPeriph
 )
 
 // Options 是所有可调参数的唯一入口。
@@ -80,8 +92,17 @@ func New(opt Options) (*Device, error) {
 		Notify: sch, Loc: smp}, nil
 }
 
-// RequestPermission 记录一次授权结果。
+// RequestPermission 记录一次授权结果；状态机向订阅者即时下发变更。
 func (d *Device) RequestPermission(name string, st PermState) bool { return d.Perms.Set(name, st) }
+
+// NewLocationPlan 返回内置的定位权限降级计划。
+func NewLocationPlan() *Plan { return degrade.DefaultLocationPlan() }
+
+// BindDegradation 把降级计划绑到本机权限状态机上。
+// 撤销定位权限时按依赖偏序从外围到核心逐步降级，重新授权则逆序恢复。
+func (d *Device) BindDegradation(p *Plan) (*Degrader, error) {
+	return degrade.Bind(d.Perms, p)
+}
 
 // Call 走一次桥接：登记、投递回包（由调用方或测试提供）、等待。
 func (d *Device) Call(method string, payload string, reply func(id string) model.Reply) (model.Reply, error) {
