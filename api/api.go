@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gomobile/internal/bridge"
+	"gomobile/internal/deeplink"
 	"gomobile/internal/loc"
 	"gomobile/internal/model"
 	"gomobile/internal/notify"
@@ -53,13 +54,14 @@ func (o Options) validate() error {
 	return nil
 }
 
-// Device 把四块能力装在一起。
+// Device 把五块能力装在一起。
 type Device struct {
-	Opt    Options
-	Perms  *Machine
-	Bridge *Caller
-	Notify *notify.Scheduler
-	Loc    *loc.Sampler
+	Opt      Options
+	Perms    *Machine
+	Bridge   *Caller
+	Notify   *notify.Scheduler
+	Loc      *loc.Sampler
+	Deeplink *deeplink.Launcher
 }
 
 // New 建设备壳。
@@ -77,7 +79,14 @@ func New(opt Options) (*Device, error) {
 	}
 	return &Device{Opt: opt, Perms: perm.New(),
 		Bridge: bridge.New(time.Duration(opt.BridgeTimeoutMS) * time.Millisecond),
-		Notify: sch, Loc: smp}, nil
+		Notify: sch, Loc: smp,
+		Deeplink: deeplink.NewLauncher(deeplink.DefaultFlowPolicy())}, nil
+}
+
+// Launch 接收一次启动/推送深链。冷启动与热启动走同一入口：
+// 每次都用本次参数整体覆盖当前意图，避免热启动复用进程内的上一次意图。
+func (d *Device) Launch(raw string, at time.Time) (deeplink.LaunchResult, error) {
+	return d.Deeplink.Accept(raw, at)
 }
 
 // RequestPermission 记录一次授权结果。
