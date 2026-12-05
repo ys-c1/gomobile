@@ -12,14 +12,29 @@ type entry struct {
 	pending []func(model.PermState)
 }
 
+// WaiterWrapper 在排队回调入队时包装它，典型用途是注入页面判活：
+// 入队时登记代次令牌，Set 唤醒回调时先判活，页面已销毁/重建则跳过原回调。
+// name 是权限名，cb 是原始唤醒回调（内部调用 Do 传入的任务）。
+// 包装器不得回调 Machine 的方法，以免与 Machine 锁形成重入。
+type WaiterWrapper func(name string, cb func(model.PermState)) func(model.PermState)
+
 // Machine 管一组权限。
 type Machine struct {
-	mu sync.Mutex
-	m  map[string]*entry
+	mu      sync.Mutex
+	m       map[string]*entry
+	wrapper WaiterWrapper
 }
 
 // New 建状态机。
 func New() *Machine { return &Machine{m: map[string]*entry{}} }
+
+// SetWaiterWrapper 设置排队回调包装器；传 nil 取消包装。
+// 应在首次 Do 之前、由装配层（api.New）调用。
+func (p *Machine) SetWaiterWrapper(w WaiterWrapper) {
+	p.mu.Lock()
+	p.wrapper = w
+	p.mu.Unlock()
+}
 
 // State 返回当前状态。
 func (p *Machine) State(name string) model.PermState {
@@ -62,11 +77,17 @@ func (p *Machine) Do(name string, fn func() error) (bool, error) {
 	if st == model.Denied || st == model.Restricted {
 		return false, model.ErrDenied
 	}
+	waiter := func(model.PermState) { _ = fn() }
 	p.mu.Lock()
 	if p.m[name] == nil {
 		p.m[name] = &entry{state: model.Unknown}
 	}
-	p.m[name].pending = append(p.m[name].pending, func(model.PermState) { _ = fn() })
+	// 包装器（如页面判活）在入队前定型；约定包装器不得回调 Machine，
+	// 因此在持锁期间调用也不会重入死锁。
+	if p.wrapper != nil {
+		waiter = p.wrapper(name, waiter)
+	}
+	p.m[name].pending = append(p.m[name].pending, waiter)
 	p.mu.Unlock()
 	return false, nil
 }
