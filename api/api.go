@@ -19,7 +19,12 @@ type (
 	Item      = notify.Item
 	Caller    = bridge.Caller
 	Machine   = perm.Machine
+	Segment   = bridge.Segment
+	Window    = bridge.Window
 )
+
+// 错误常量。
+var ErrExhausted = model.ErrExhausted
 
 // 权限状态常量。
 const (
@@ -32,6 +37,8 @@ const (
 // Options 是所有可调参数的唯一入口。
 type Options struct {
 	BridgeTimeoutMS int     // 桥接超时毫秒，默认 800
+	BridgeCapacity  int     // 请求号段容量，默认 1024；0 表示不设上限、号永不回收
+	BridgeWindowMS  int64   // 请求号回收窗口毫秒，默认 200；仅定长号段生效
 	NotifyPerMin    int     // 每分钟通知上限，默认 4
 	QuietFrom       int     // 免打扰起始小时，默认 23
 	QuietTo         int     // 免打扰结束小时，默认 7
@@ -42,13 +49,17 @@ type Options struct {
 
 // DefaultOptions 返回默认参数。
 func DefaultOptions() Options {
-	return Options{BridgeTimeoutMS: 800, NotifyPerMin: 4, QuietFrom: 23, QuietTo: 7,
+	return Options{BridgeTimeoutMS: 800, BridgeCapacity: 1024, BridgeWindowMS: 200,
+		NotifyPerMin: 4, QuietFrom: 23, QuietTo: 7,
 		MinIntervalMS: 1000, MinDistanceM: 10, MinAccuracyM: 50}
 }
 
 func (o Options) validate() error {
 	if o.BridgeTimeoutMS <= 0 || o.NotifyPerMin <= 0 {
 		return fmt.Errorf("%w: timeout=%d perMin=%d", model.ErrBadOption, o.BridgeTimeoutMS, o.NotifyPerMin)
+	}
+	if o.BridgeCapacity < 0 || o.BridgeWindowMS < 0 {
+		return fmt.Errorf("%w: capacity=%d windowMS=%d", model.ErrBadOption, o.BridgeCapacity, o.BridgeWindowMS)
 	}
 	return nil
 }
@@ -76,7 +87,8 @@ func New(opt Options) (*Device, error) {
 		return nil, err
 	}
 	return &Device{Opt: opt, Perms: perm.New(),
-		Bridge: bridge.New(time.Duration(opt.BridgeTimeoutMS) * time.Millisecond),
+		Bridge: bridge.NewBounded(time.Duration(opt.BridgeTimeoutMS)*time.Millisecond,
+			opt.BridgeCapacity, time.Duration(opt.BridgeWindowMS)*time.Millisecond),
 		Notify: sch, Loc: smp}, nil
 }
 
@@ -84,8 +96,12 @@ func New(opt Options) (*Device, error) {
 func (d *Device) RequestPermission(name string, st PermState) bool { return d.Perms.Set(name, st) }
 
 // Call 走一次桥接：登记、投递回包（由调用方或测试提供）、等待。
+// 号段耗尽时直接返回 ErrExhausted，不等待超时。
 func (d *Device) Call(method string, payload string, reply func(id string) model.Reply) (model.Reply, error) {
-	id, ch := d.Bridge.Begin()
+	id, ch, err := d.Bridge.BeginE()
+	if err != nil {
+		return model.Reply{}, err
+	}
 	if reply != nil {
 		d.Bridge.Deliver(reply(id))
 	}

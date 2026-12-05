@@ -8,6 +8,7 @@ var (
 	ErrDenied    = errors.New("权限被拒绝")
 	ErrTimeout   = errors.New("桥接调用超时")
 	ErrQuiet     = errors.New("处于免打扰时段")
+	ErrExhausted = errors.New("桥接号段已耗尽")
 )
 
 // PermState 是权限状态。
