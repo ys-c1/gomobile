@@ -68,3 +68,20 @@ func TestLocFilters(t *testing.T) {
 	}
 	_ = model.ErrBadOption
 }
+
+func TestSensorGovernorWiring(t *testing.T) {
+	d := newDev(t)
+	if d.Sensor == nil {
+		t.Fatal("Device 应挂载 Sensor Governor")
+	}
+	t0 := time.Unix(1700000000, 0)
+	dec := d.UpdateSensor(t0, 100, SensorScenePageStay)
+	if dec.AppliedHz != 20 || !dec.Changed {
+		t.Fatalf("启动应直接落到页面停留档 20Hz，实为 %.2f changed=%v", dec.AppliedHz, dec.Changed)
+	}
+	// 电量跌到临界：绕过防抖立即降到最低 1Hz。
+	dec = d.UpdateSensor(t0.Add(100*time.Millisecond), 5, SensorScenePageStay)
+	if !dec.Changed || dec.AppliedHz != 1 || dec.Reason != "critical-battery" {
+		t.Fatalf("临界电量应直降 1Hz，实为 hz=%.2f changed=%v reason=%s", dec.AppliedHz, dec.Changed, dec.Reason)
+	}
+}
