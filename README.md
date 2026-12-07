@@ -6,6 +6,7 @@
 - `internal/perm/` 未知即排队、授权后放行的状态机
 - `internal/bridge/` 带超时与乱序容忍的调用器
 - `internal/notify/` 免打扰时段与每分钟上限
+- `internal/fold/` 同键时间窗折叠；未读数独立字段，不靠折叠条数推断，并提供阈值区间与两端偏差核对
 - `internal/loc/` 间隔 / 位移 / 精度三重过滤
 - `cmd/gomobile/` 命令行演示
 
