@@ -1,4 +1,8 @@
-// Package offline 做离线操作队列、去重与冲突合并。
+// Package offline 提供离线能力：
+//   - 离线操作队列、去重与冲突合并（Op/Queue/Merge）；
+//   - 按内容指纹（SHA-256）增量下发的离线资源包：签名清单、资源集合圈定、
+//     跨版本增量合并、分目录校验与隔离回退、暂存校验后原子切换（Manifest/
+//     DeltaManifest/Store/Updater/VerifyPackage/DirResolver）。
 package offline
 
 // Op 是一条离线操作。
