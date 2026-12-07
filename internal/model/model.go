@@ -4,10 +4,11 @@ package model
 import "errors"
 
 var (
-	ErrBadOption = errors.New("参数非法")
-	ErrDenied    = errors.New("权限被拒绝")
-	ErrTimeout   = errors.New("桥接调用超时")
-	ErrQuiet     = errors.New("处于免打扰时段")
+	ErrBadOption   = errors.New("参数非法")
+	ErrDenied      = errors.New("权限被拒绝")
+	ErrTimeout     = errors.New("桥接调用超时")
+	ErrQuiet       = errors.New("处于免打扰时段")
+	ErrUnsupported = errors.New("原生层不支持该方法")
 )
 
 // PermState 是权限状态。

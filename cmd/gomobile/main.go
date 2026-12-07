@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gomobile/api"
+	"gomobile/internal/deeplink"
 	"gomobile/internal/model"
 )
 
@@ -30,6 +31,17 @@ func main() {
 		return model.Reply{ID: id, Payload: "ok"}
 	})
 	fmt.Println("bridge:", rep.Payload, "err:", err)
+
+	// 能力协商：未挂探针时新方法默认判不支持，直接走本地降级而不是盲调老原生。
+	link := "app://shop/item?id=42"
+	rep2, err2 := dev.CallGuarded("deeplink.parse", link, nil, func(method, payload string) (model.Reply, error) {
+		l, perr := deeplink.Parse(payload)
+		if perr != nil {
+			return model.Reply{}, perr
+		}
+		return model.Reply{Payload: "fallback -> " + l.Fallback}, nil
+	})
+	fmt.Println("guarded deeplink:", rep2.Payload, "err:", err2)
 
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 6; i++ {
