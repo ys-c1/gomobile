@@ -1,8 +1,6 @@
 // Package offline 做离线操作队列、去重与冲突合并。
 package offline
 
-import "gomobile/internal/model"
-
 // Op 是一条离线操作。
 type Op struct {
 	ID      string
@@ -22,7 +20,7 @@ func New() *Queue { return &Queue{seen: map[string]bool{}} }
 
 // Push 入队，重复 ID 返回 false。
 func (q *Queue) Push(op Op) bool {
-	if op.ID == "" || q.seen[op.ID] {
+	if op.ID == "" || op.Kind == "" || q.seen[op.ID] {
 		return false
 	}
 	q.seen[op.ID] = true
