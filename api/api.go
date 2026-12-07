@@ -10,6 +10,7 @@ import (
 	"gomobile/internal/model"
 	"gomobile/internal/notify"
 	"gomobile/internal/perm"
+	"gomobile/internal/telemetry"
 )
 
 // 类型别名。
@@ -19,6 +20,19 @@ type (
 	Item      = notify.Item
 	Caller    = bridge.Caller
 	Machine   = perm.Machine
+	Recorder  = telemetry.Recorder
+	Stage     = telemetry.Stage
+	Event     = telemetry.Event
+	Report    = telemetry.Report
+)
+
+// 埋点环节常量。
+const (
+	StageEnqueued   = telemetry.Enqueued
+	StageDispatched = telemetry.Dispatched
+	StageDelivered  = telemetry.Delivered
+	StageClicked    = telemetry.Clicked
+	StageFailed     = telemetry.Failed
 )
 
 // 权限状态常量。
@@ -60,6 +74,7 @@ type Device struct {
 	Bridge *Caller
 	Notify *notify.Scheduler
 	Loc    *loc.Sampler
+	Tel    *Recorder // 送达链路异步埋点，未挂时为 nil
 }
 
 // New 建设备壳。
@@ -92,9 +107,39 @@ func (d *Device) Call(method string, payload string, reply func(id string) model
 	return d.Bridge.Wait(id, ch)
 }
 
-// Schedule 排一条通知。
+// Schedule 排一条通知。ID 为空时自动生成消息号。
 func (d *Device) Schedule(title string, now time.Time) error {
 	return d.Notify.Enqueue(notify.Item{Title: title, At: now}, now)
+}
+
+// ScheduleMsg 用指定消息号排一条通知；同一消息号不可重复入队。
+func (d *Device) ScheduleMsg(id, title string, now time.Time) error {
+	return d.Notify.Enqueue(notify.Item{ID: id, Title: title, At: now}, now)
+}
+
+// RetryNotification 用原消息号重试，尝试序号自动递增，不会记成第二条。
+func (d *Device) RetryNotification(id, title string, now time.Time) error {
+	return d.Notify.Retry(notify.Item{ID: id, Title: title, At: now}, now)
+}
+
+// DrainNotifications 在速率上限内发送，返回实际发出的通知（含消息号与尝试序号）。
+func (d *Device) DrainNotifications(now time.Time) []notify.Sent { return d.Notify.Drain(now) }
+
+// MarkDelivered 回填设备侧到达确认，消息号必须是发送时的那一个。
+func (d *Device) MarkDelivered(id string, now time.Time) { d.Notify.MarkDelivered(id, now) }
+
+// MarkClicked 回填点击，深链落地页要把消息号透传回来。
+func (d *Device) MarkClicked(id string, now time.Time) { d.Notify.MarkClicked(id, now) }
+
+// MarkFailed 回填一次发送失败；重试用 RetryNotification 并沿用同一消息号。
+func (d *Device) MarkFailed(id string, now time.Time) { d.Notify.MarkFailed(id, now) }
+
+// DeliveryReport 返回送达链路的聚合快照；未挂埋点器时为空报表。
+func (d *Device) DeliveryReport() telemetry.Report {
+	if d.Tel == nil {
+		return telemetry.Report{}
+	}
+	return d.Tel.Snapshot()
 }
 
 // Feed 喂一个定位点。

@@ -53,3 +53,6 @@ type Fix struct {
 	AccuracyM float64
 	AtMS      int64
 }
+
+// ErrDuplicate 表示同一消息号已在待发队列或已发送过；重试需走显式重试入口。
+var ErrDuplicate = errors.New("重复的消息号")

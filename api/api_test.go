@@ -50,8 +50,8 @@ func TestNotifyQuietAndCap(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		_ = d.Schedule("y", day)
 	}
-	if got := d.Notify.Drain(day); got != d.Opt.NotifyPerMin {
-		t.Fatalf("每分钟上限应为 %d，实为 %d", d.Opt.NotifyPerMin, got)
+	if got := d.Notify.Drain(day); len(got) != d.Opt.NotifyPerMin {
+		t.Fatalf("每分钟上限应为 %d，实为 %d", d.Opt.NotifyPerMin, len(got))
 	}
 }
 

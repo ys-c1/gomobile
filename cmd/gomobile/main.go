@@ -35,7 +35,7 @@ func main() {
 	for i := 0; i < 6; i++ {
 		_ = dev.Schedule("tip", base)
 	}
-	fmt.Println("notify queued:", dev.Notify.Len(), "sent:", dev.Notify.Drain(base))
+	fmt.Println("notify queued:", dev.Notify.Len(), "sent:", len(dev.DrainNotifications(base)))
 
 	ok1, why1 := dev.Feed(api.Fix{Lat: 31.2, Lon: 121.5, AccuracyM: 10, AtMS: 1000})
 	ok2, why2 := dev.Feed(api.Fix{Lat: 31.20001, Lon: 121.5, AccuracyM: 10, AtMS: 1500})
